@@ -1,0 +1,16 @@
+# Large model checkpoints & binary weights
+*.pt
+*.pth
+*.ckpt
+
+# Python & Jupyter caches
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

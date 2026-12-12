@@ -1,0 +1,9 @@
+analysis,estimate,ci_lo,ci_hi,raw_p,note
+Within-dyad ep. residual r (Persistent @51.2k),-0.134,-0.216,-0.052,0.0061,vs. non-dyad +0.005 (raw p=0.0025)
+Within-dyad ep. residual r (Persistent @102.4k),-0.074,-0.14,-0.008,0.0322,vs. non-dyad -0.007 (raw p=0.0353)
+Cluster-boot 51.2k ICC diff (P - R),0.095,-0.114,0.294,,"B=2,000 founder x whole-episode boot"
+Cluster-boot 102.4k ICC diff (P - R),0.061,-0.149,0.284,,"B=2,000 founder x whole-episode boot"
+Cluster-boot 102.4k Mean diff (S - R),0.888,0.373,1.374,,"B=2,000 founder x whole-episode boot"
+Paired-ep cluster-boot Drift: Solo (51k->102k),0.501,0.306,0.686,,"1,000/1,000 draws > 0; indep. [+0.302,+0.690]"
+Paired-ep cluster-boot Drift: Persistent (51k->102k),0.354,0.148,0.588,,"1,000/1,000 draws > 0; indep. [+0.154,+0.581]"
+Paired-ep cluster-boot Drift: Reshuffled (51k->102k),0.491,0.29,0.694,,"1,000/1,000 draws > 0; indep. [+0.291,+0.706]"

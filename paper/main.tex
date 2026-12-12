@@ -1,0 +1,566 @@
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=0.72in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{microtype}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\usepackage{enumitem}
+
+\captionsetup{font=small,labelfont=bf}
+\setlength{\columnsep}{0.24in}
+
+\title{\textbf{Measuring Behavioral Repeatability, Portability, and Temporal Stability in Cloned MARL Agents}}
+
+\author{
+  Vikram Purohit \\
+  Department of MCA Engineering \\
+  G.E.S.'s R. H. Sapat College of Engineering, Management Studies \& Research, Nashik, India \\
+  \texttt{purohitvikram206@gmail.com}
+}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+In one controlled foraging-and-coordination Markov game with initially cloned, independently trained recurrent PPO agents, frozen-agent foraging rankings transferred across tested evaluation topologies at single checkpoints, but were substantially less stable across training checkpoints. We audit the measurement of behavioral individuality---operationally defined as repeatable behavioral differences among initially cloned agents---combining a preregistered short-horizon confirmatory study ($M=8$ paired founder blocks), post-hoc focal-probe diagnostics, and an exploratory balanced long-horizon study ($M=8$ paired founder blocks $\times$ 3 training conditions: \texttt{persistent\_dyads}, \texttt{reshuffled\_dyads}, and \texttt{solo}; 2 main checkpoints at 51.2k and 102.4k steps; 48-episode frozen evaluations). We report two primary measurement findings. First, in the exploratory long-horizon study, foraging is repeatable at the final checkpoint within all three conditions including solo-trained agents ($\mathrm{ICC}(C,1)=0.64\text{--}0.75$) and within-population agent rankings correlate strongly across tested evaluation topologies ($\bar{\rho}=0.91\text{--}0.98$, ICC drops $\le 0.023$); yet across training checkpoints ($51.2\text{k}\to 102.4\text{k}$), observed rank correlations fall below matched-statistic within-set split-half reliability references in $8/8$ founder blocks per condition (within-condition Holm-adjusted paired-$t$ $p_{\mathrm{Holm}}\le 0.0170$, Wilcoxon $p_{\mathrm{Holm}}=0.023$; confirmed on strictly matched 24-episode cross-checkpoint halves, $p_{\mathrm{Holm}}\le 0.0172$). Second, as an independent illustration of how repeatability alone can be misinterpreted (without implying that agents learned social coordination), post-hoc focal-probe diagnostics show that apparent social repeatability in targeted beams per active step ($\mathrm{ICC}(C,1)=0.15\text{--}0.18$ in the original assay; $0.20\text{--}0.31$ in a strictly in-range follow-up) and in-range firing rate ($\mathrm{ICC}(1)=0.25\text{--}0.28$ across both assays) largely reflects baseline partner-absent firing propensity (residualized ICCs near zero across all reported original and follow-up analyses, $-0.015\text{ to }+0.019$; step-0 firing probabilities $\bar{\rho}_{t=0}=0.991$, $|\Delta\pi_0|\approx 0.001$). Secondary exploratory checks show that expanding from $M=4$ to $M=8$ founder blocks alters an initial topology ICC contrast, that mean foraging return is positively associated with repeatability on disjoint episode splits (exploratory, unadjusted: pooled $p=0.0015$, $8/8$ blocks; condition- and checkpoint-adjusted $p=0.016$, $6/8$ blocks), and that halving resource placement in solo arenas substantially reduces foraging learning under the tested budget. Together, these results show that repeatability at a checkpoint does not by itself establish social specialization or temporal stability, motivating four evaluation recommendations for individuality studies in MARL.
+\end{abstract}
+
+\section{Introduction}
+A central question in behavioral ecology is how consistent individual behavioral differences arise among genetically identical organisms reared under standardized conditions~\cite{bierbach2017,dall2004,laskowski2022}. Multi-agent reinforcement learning (MARL) offers a controlled computational analogue in which populations of initially cloned neural-network agents ($\theta_1(0) = \dots = \theta_N(0) = \theta_0$) learn from stochastic interaction trajectories and can be frozen for isolated behavioral evaluation~\cite{frankenhuis2019,koster2025,leibo2021}. Throughout this paper, we use \emph{behavioral individuality} strictly operationally to denote repeatable behavioral differences among initially cloned agents, without claiming that artificial agents possess biological personality.
+
+Prior work has shown that tabula-rasa reinforcement-learning agents can develop experience-dependent group biases~\cite{koster2025}, while a recent synthesis calls for treating bottom-up individual behavioral variation as a central outcome of biologically inspired RL, noting that it remains untested whether population-level variation persists under individual RL and identifying how transient divergence stabilizes over time as an open question~\cite{govoni2026}. These works motivate the study of individuality but leave a concrete measurement question: when initially cloned agents differ in behavior, do repeatability metrics capture social specialization, general action propensities, or differences in task competence---and do agent rankings persist across evaluation contexts and training time?
+
+Answering this question requires distinguishing three related but non-interchangeable properties of behavioral variation:
+\begin{enumerate}[leftmargin=*,itemsep=2pt,topsep=3pt]
+    \item \textbf{Repeatability:} Do between-agent behavioral differences recur reliably across frozen evaluation episodes at a single training checkpoint (measured via intraclass correlation, $\mathrm{ICC}(C,1)$ or $\mathrm{ICC}(1)$~\cite{mcgraw1996,nakagawa2010})?
+    \item \textbf{Portability:} Do those agent-level differences persist when frozen agents are evaluated zero-shot in a different social or spatial context?
+    \item \textbf{Temporal stability:} Do within-population agent rankings persist across training checkpoints relative to within-set split-half reliability references?
+\end{enumerate}
+
+In this paper, we present a focused empirical audit of these three properties in a 2D visual foraging-and-coordination Markov game with cloned independent recurrent PPO agents~\cite{schulman2017}. Combining a preregistered short-horizon confirmatory study ($M=8$ paired founder blocks, seeds 4001--4008), separate post-hoc focal-probe diagnostics, and an exploratory balanced $3 \times 8 \times 2$ long-horizon study (seeds 5001--5008 up to 102,400 steps), we make four contributions:
+\begin{itemize}[leftmargin=*,itemsep=2pt,topsep=3pt]
+    \item \textbf{Demonstrating Repeatable, Cross-Context Portable Foraging Including in Solo Agents (Studies~2--3):} Across $M=8$ paired founder blocks at 48-episode precision, repeatable foraging emerged in all three tested conditions including the solo condition ($\mathrm{ICC}(C,1)=0.64\text{--}0.75$ at 102.4k steps), with no reliable ICC difference detected across conditions ($p_{\mathrm{Holm}}\ge 0.68$) after expanding from $M=4$ to $M=8$ altered an initial contrast. Frozen foraging profiles transferred descriptively across tested evaluation topologies in both group ICC (drops $\le 0.023$, raw $p\ge 0.22$) and within-population agent rankings ($\bar{\rho}=0.91\text{--}0.98$).
+    \item \textbf{Demonstrating Longitudinal Rank Drift Relative to Within-Set Split-Half References (Study~4):} Comparing cross-checkpoint Spearman rank correlations against matched-statistic within-set split-half references shows substantial rank change in $8/8$ founder blocks per condition on the primary 48-episode span ($51.2\text{k}\to 102.4\text{k}$; within-condition paired-$t$ $p_{\mathrm{Holm}}\le 0.0170$, Wilcoxon $p_{\mathrm{Holm}}=0.023$; confirmed on strictly matched 24-episode cross-checkpoint halves, $p_{\mathrm{Holm}}\le 0.0172$, and with all 1,000 draws positive in paired- and independent-episode cluster bootstraps) and on supporting 16-episode late-window logs ($76.8\text{k}\to 102.4\text{k}$; $7/8$ positive in \texttt{solo} and \texttt{reshuffled}, $8/8$ in \texttt{persistent}; all paired-$t$ $p_{\mathrm{Holm}}\le 0.0183$).
+    \item \textbf{Separating Baseline Firing from Apparent Social Repeatability in Focal Assays (Study~1):} As a second example of how repeatability alone is easy to misinterpret (without implying learned coordination), we audit the preregistered v4 assay---showing that only $5/15$ trials started with the partner in beam range---and run a separate post-hoc strictly in-range follow-up probe with explicit per-step rate definitions, residualization formulas, and unbalanced ANOVA estimators. Apparent repeatability in targeted beams per active step ($\mathrm{ICC}(C,1)=0.15\text{--}0.18$ original; $0.20\text{--}0.31$ follow-up) and in-range firing rate ($\mathrm{ICC}(1)=0.25\text{--}0.28$ across both assays) largely reflects partner-absent firing propensity ($\bar{\rho}=0.78\text{--}0.87$), with near-identical deterministic step-0 firing probabilities ($\bar{\rho}_{t=0}=0.991$, $|\Delta\pi_0|\approx 0.001$) and continuation drift near the test--retest noise floor.
+    \item \textbf{Auditing Competence Association, Placement Halving, and Within-Episode Dependence (Study~2):} Mean foraging return was positively associated with foraging $\mathrm{ICC}(C,1)$ on disjoint 24-episode splits (exploratory, unadjusted: pooled founder-aware slope $+0.208 \pm 0.117$, raw $p=0.0015$, $8/8$ positive blocks; condition- and checkpoint-adjusted slope $+0.232 \pm 0.206$, raw $p=0.0155$, $6/8$ blocks; positive in all $6/6$ individual cells). We also document the condition difference in mean return between \texttt{solo} and \texttt{reshuffled\_dyads} alongside its resource-competition confound, show that halving resource placement in \texttt{solo\_matched} did not pass the learning gate, and quantify within-dyad episode residual correlation ($r=-0.134$ at 51.2k) via a two-level founder $\times$ episode cluster bootstrap.
+\end{itemize}
+
+\begin{table*}[t]
+\centering
+\caption{\textbf{Positioning Against Related Literature.} Summary of closely related biological, conceptual, diversity, and MARL evaluation precedents, separating what each thread establishes from what remains untested and what the present empirical audit adds.}
+\label{tab:lit}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}p{2.65cm}p{2.15cm}XXX@{}}
+\toprule
+Reference & Domain & What It Establishes & What Remains Untested & What This Study Adds \\
+\midrule
+Bierbach et al.~\cite{bierbach2017}; Dall et al.~\cite{dall2004}; Montiglio et al.~\cite{montiglio2013}; Laskowski et al.~\cite{laskowski2022} & Biological motivation (clonal fish / ecology) & Repeatable behavioral individuality emerges in genetically identical animals under standardized rearing; formalizes repeatability and niche specialization. & Validity of single-checkpoint ICC and partner-swap assays for non-stationary deep RL learners. & Operationalizes and audits repeatability, portability, and stability metrics in cloned MARL agents. \\
+\addlinespace[3pt]
+K\"{o}ster et al.~\cite{koster2025} (\emph{PNAS}) & Computational precedent (tabula-rasa MARL) & Blank-slate pixel-to-action MARL agents develop experience-dependent in-group bias evaluated with frozen-agent probes. & Whether focal social repeatability reflects partner preference vs.\ baseline firing rate; whether individual foraging ranks transfer and persist over training. & Adapts the foraging-and-beam task to audit baseline-firing confounds, cross-topology portability, and longitudinal rank drift across cloned founder blocks. \\
+\addlinespace[3pt]
+Govoni et al.~\cite{govoni2026} (\emph{SAB 2026}); Frankenhuis et al.~\cite{frankenhuis2019} & Conceptual framing (RL for biology) & Synthesizes bottom-up mechanisms of behavioral diversity in RL; identifies persistence under individual RL and stabilization of transient divergence as open questions. & Empirical measurement of repeatability, context transfer, and checkpoint-to-checkpoint rank stabilization in independently trained cloned MARL agents. & Provides a controlled empirical audit in independent recurrent PPO showing portable snapshot repeatability coexisting with ongoing rank drift. \\
+\addlinespace[3pt]
+Li et al.~\cite{li2021cds}; Eysenbach et al.~\cite{eysenbach2019}; Pugh et al.~\cite{pugh2016}; Bettini et al.~\cite{bettini2023} & Engineered diversity \& heterogeneity in RL/MARL & Top-down intrinsic objectives, skill discovery, quality-diversity search, and heterogeneous policies explicitly optimize behavioral distance across agents. & Whether bottom-up behavioral repeatability in cloned independent learners reflects stable individual traits without engineered diversity losses. & Contrasts engineered policy distance against empirical measurement of observed behavioral repeatability, portability, and temporal stability. \\
+\addlinespace[3pt]
+Agarwal et al.~\cite{agarwal2021}; Henderson et al.~\cite{henderson2018}; Spearman~\cite{spearman1904}; McGraw \& Wong~\cite{mcgraw1996} & RL evaluation \& statistical reliability & Deep RL metrics are sensitive to seed count and implementation; defines $\mathrm{ICC}(C,1)$ and classical attenuation-based reliability references. & Specific failure modes of ICC, episode sharing, within-episode dependence, and longitudinal rank-stability analyses in MARL. & Demonstrates $M=4\to 8$ sensitivity, split-episode competence checks, cluster-bootstrap dependence checks, and matched-statistic Spearman split-half references. \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\section{Related Work}
+Table~\ref{tab:lit} situates our study across five research threads: biological individuality~\cite{bierbach2017,dall2004,laskowski2022,montiglio2013}, tabula-rasa MARL social learning~\cite{koster2025}, the conceptual agenda linking RL to behavioral ecology~\cite{frankenhuis2019,govoni2026}, engineered policy diversity and heterogeneity~\cite{bettini2023,eysenbach2019,li2021cds,pugh2016}, and statistical reliability and evaluation rigor in RL and MARL~\cite{agarwal2021,henderson2018,hernandez2017,papoudakis2021,pardo2018}.
+
+Two works frame our contribution most directly. First, K\"{o}ster et al.~\cite{koster2025} demonstrated that initially unbiased deep RL agents in a 2D pixel-based foraging-and-interaction game develop experience-dependent group biases, using frozen-agent behavioral probes to evaluate social preferences. Our environment adapts that foraging-and-interaction substrate, and we do not claim frozen probes or experience-dependent behavior as novel. Rather, whereas K\"{o}ster et al.\ study how social exposure shapes \emph{group bias}, we examine whether within-population \emph{individual repeatability} metrics isolate social specialization versus general action propensity, and whether individual foraging rankings transfer across topologies and persist across checkpoints. Second, Govoni et al.~\cite{govoni2026} review bottom-up mechanisms of behavioral diversity in RL, explicitly noting that it remains untested whether variation found in population-based settings persists under individual RL and identifying how transient divergence stabilizes into persistent individuality as a critical open question.
+
+Adjacent RL and MARL lines actively optimize behavioral diversity or policy heterogeneity top-down---via mutual-information skill discovery~\cite{eysenbach2019}, quality-diversity evolutionary search~\cite{pugh2016}, information-theoretic diversity regularization in shared MARL~\cite{li2021cds}, or heterogeneous multi-robot policy architectures~\cite{bettini2023}---while MARL non-stationarity surveys and cooperative benchmarks document how concurrent adaptation destabilizes training~\cite{hernandez2017,papoudakis2021}. Optimizing pairwise policy distance top-down is distinct from auditing whether bottom-up individual differences among cloned independent learners are repeatable, portable across contexts, and temporally stable. Our paper provides a focused empirical audit of these measurement questions within one controlled game and learning setup.
+
+\section{Methodology}
+
+\subsection{Environment Adaptation and Dynamics}
+Our 2D partially observable Markov game (\texttt{biorl\_core\_v4.py}, version \texttt{v4.0}, hash prefix \texttt{1464b408}; full SHA-256 in Appendix~A) adapts the visual foraging-and-interaction environment of K\"{o}ster et al.~\cite{koster2025}. In K\"{o}ster et al., 8 agents forage for red, green, or blue resources in a shared 2D world, display a ready headband once carrying resources, and receive interaction-beam rewards proportional to the dot product of their inventories (avatar group color is arbitrary and not directly rewarded), followed by a 16-frame freeze and 50-frame removal before respawning over stochastic 1,000--5,000-step episodes.
+
+Relative to K\"{o}ster et al.~\cite{koster2025}, our adaptation introduces four concrete changes: (i) partitioning an $N=8$ agent population into isolated $20\times 20$ compartments supporting fixed dyads, episode-reshuffled dyads, or solo arenas (removing avatar group colors); (ii) adding a central $8\times 8$ high-yield hazard zone ($2.5\times$ foraging yield with a stochastic 10-step freeze and $-0.30$ penalty); (iii) replacing the unnormalized inventory dot-product reward and 16-frame freeze plus 50-frame respawn removal over 1,000--5,000-step episodes with a bounded cosine-similarity payoff scaled by a capped volume bonus, an inventory reset, and a 6-step freeze over fixed $T=128$-step episodes; and (iv) initializing all $N=8$ agents from an identical cloned founder policy $\theta_0^{(s)}$.
+
+Agents observe an egocentric $11\times 11$ tile window rendered as $88\times 88\times 3$ RGB pixels (oriented forward-up) plus their 3-color inventory $v_i \in \mathbb{R}_{\ge 0}^3$, and select from $|\mathcal{A}|=8$ discrete actions (no-op, four egocentric moves, left/right turns, and interaction beam).
+
+\paragraph{Attempts vs.\ Realized Resource Counts.}
+At reset, each active compartment performs 14 peripheral placement attempts (drawing uniformly on the $18\times 18$ interior and skipping draws inside the central $8\times 8$ hazard zone) and 10 central hazard-zone placement attempts with replacement. Peripheral items yield $+0.25$ reward ($+1.0$ inventory); central items yield $+0.625$ reward ($+2.5$ inventory). Because skipped draws and tile collisions reduce realized counts below nominal attempts, 2,000 simulated resets of \texttt{biorl\_core\_v4.py} confirm a realized initial count of $\mathbf{20.31 \pm 1.68}$ resources per compartment ($10.98 \pm 1.51$ peripheral, $9.32 \pm 0.76$ central). Compartments regenerate every 25 steps when fewer than 10 resources remain. Occupying the central hazard zone incurs a stochastic freeze hazard ($p=0.08$; 10-step freeze, $-0.30$ penalty).
+
+\paragraph{Coordination Payoff.}
+When an eligible agent fires an interaction beam while a ready partner ($\|v\|_2 \ge 1.0$) is within 3 tiles straight ahead or Manhattan distance $\le 2$, both receive
+\begin{equation}
+r_{\mathrm{coord}}(v_i, v_j) = \frac{v_i^\top v_j}{\|v_i\|_2 \|v_j\|_2 + \epsilon} \cdot \min\!\Big(3.0,\; 0.5\sum_{c=1}^{3}(v_{i,c} + v_{j,c})\Big),
+\label{eq:coord}
+\end{equation}
+after which both inventories reset to zero and both agents freeze for 6 steps.
+
+\subsection{Experimental Conditions, Founder Cloning, and Study Stages}
+For each founder seed $s$, a single founder policy $\theta_0^{(s)}$ is cloned to all $N=8$ agents ($\theta_1(0)=\dots=\theta_8(0)=\theta_0^{(s)}$), forming one \textbf{paired founder block}. Thus, $M=8$ denotes \emph{eight paired founder blocks} (24 trained populations across 3 conditions sharing 8 founder seeds, not 24 independent founder blocks):
+\begin{itemize}[leftmargin=*,itemsep=2pt,topsep=2pt]
+    \item \texttt{persistent\_dyads}: Four fixed dyads $\{(0,1),(2,3),(4,5),(6,7)\}$ occupy four isolated compartments throughout training (2 agents sharing $\approx 20.31$ initial resources per compartment).
+    \item \texttt{reshuffled\_dyads}: Agents are randomly re-paired into four isolated dyads at every episode reset, matching instantaneous social density and per-agent resource sharing (2 agents/compartment) while removing partner persistence.
+    \item \texttt{solo} (standard placement, via \texttt{SoloEnv} subclassing \texttt{VerifiedCoordinationMatrixEnvV4}): Each of the 8 agents occupies its own isolated compartment (\texttt{allowed\_adj = 0}) with the same per-compartment placement ($14+10$ attempts; $20.31 \pm 1.68$ realized resources; step-0 random-policy return $0.631$ vs.\ $0.603$ in \texttt{persistent\_dyads} and $0.575$ in \texttt{reshuffled\_dyads}). Critically, while per-area resource density matches the dyadic compartments, \texttt{solo} provides one agent per compartment (no foraging competition and roughly double the per-agent resource supply); thus, \texttt{solo}--vs.--dyad contrasts reflect a combined condition difference rather than partner presence alone.
+    \item \texttt{solo\_matched} (halved-placement diagnostic, $M=4$ blocks, via \texttt{SoloMatchedEnv}): Identical to \texttt{solo}, except placement attempts are halved ($7+5$; regen threshold $<5$), reducing both per-compartment total supply and realized spatial density to $10.42 \pm 1.11$ resources ($5.57$ peripheral, $4.85$ central) and halving step-0 random-policy return ($0.314$).
+\end{itemize}
+
+\paragraph{Preregistered vs.\ Post-Hoc and Exploratory Stages.}
+We separate three study stages explicitly:
+\begin{enumerate}[leftmargin=*,itemsep=1pt,topsep=2pt]
+    \item \emph{Preregistered Confirmatory Study (v4; \texttt{STUDY\_PROTOCOL\_v4.md}, Oct 27, 2026):} $M=8$ paired founder blocks (seeds 4001--4008), 11,520 developmental steps plus 1,920 continuation steps (sham vs.\ 3 edge-disjoint partner swaps), evaluated on 15-trial, 80-step frozen focal probes (\texttt{solo\_exploration}, \texttt{social\_ready\_matching}, \texttt{social\_no\_partner}; \texttt{04\_v4\_Frozen\_Policy\_Evaluation.ipynb}).
+    \item \emph{Post-Hoc Focal Diagnostics (Study~1; \texttt{v5\_01}, \texttt{v5\_02}, \texttt{v6\_03}):} Reanalysis of step-11,520 v4 focal evaluations controlling for baseline firing and start geometry, a fresh-seed test--retest noise-floor run on those checkpoints, and a separate non-preregistered strictly in-range follow-up evaluation (15 matched trials/probe, 100\% start-in-range at $[9,10]$).
+    \item \emph{Exploratory Long-Horizon Study (Studies~2--4; \texttt{v5\_03b}--\texttt{v5\_06}, \texttt{v6\_00}--\texttt{v6\_02}):} New paired founder blocks (seeds 5001--5008) trained to 51,200 and 102,400 steps across \texttt{persistent\_dyads}, \texttt{reshuffled\_dyads}, and \texttt{solo} (plus $M=4$ \texttt{solo\_matched} to 51.2k), with 16-episode developmental logs at scheduled checkpoints and complete 48-episode frozen own-topology and cross-topology evaluations at 51.2k and 102.4k steps.
+\end{enumerate}
+
+\subsection{Agent Architecture and Independent Recurrent PPO}
+Each agent uses an independent recurrent actor-critic (\texttt{TabulaRasaRecurrentNetV4}): a 2-layer CNN encoder (16 channels $8\times 8$ stride 8; 32 channels $4\times 4$ stride 1), a 2-layer 64-unit MLP torso fusing visual features with inventory, a 256-unit LSTM with explicit hidden-state resets at episode boundaries (\texttt{done\_flags}), and separate 256-unit policy and value heads. Agents train independently via clipped PPO~\cite{schulman2017} with GAE ($\gamma=0.99$, $\lambda=0.95$)~\cite{schulman2016}, 64-step unrolls, 4 PPO epochs, clip ratio $0.2$, value loss coefficient $0.25$, RMSprop ($\mathrm{lr}=5\times 10^{-4}$, $\alpha=0.99$), gradient norm clipping ($1.0$), and linear entropy annealing ($0.015 \to 0.003$ over steps $0\to 51{,}200$, held flat at $0.003$ during $51{,}200\to 102{,}400$ extensions). Evaluations run inside \texttt{isolated\_global\_rng} with explicit \texttt{torch.Generator} streams so evaluation never perturbs training.
+
+\subsection{Statistical Estimators, Residualization, Dependence, and Multiplicity}
+
+\paragraph{Balanced and Unbalanced Unclipped ICC Estimators.}
+For balanced $k\times n$ matrices ($k=8$ agents across $n$ episodes: $n=15$ in focal probes, $n=16$ in developmental logs, $n=48$ in main checkpoints), we compute the unclipped two-way crossed consistency $\mathrm{ICC}(C,1)$~\cite{mcgraw1996}:
+\begin{equation}
+\hat{\sigma}_A^2 = \frac{\mathrm{MS}_A - \mathrm{MS}_E}{n}, \qquad
+\mathrm{ICC}(C,1) = \frac{\hat{\sigma}_A^2}{\hat{\sigma}_A^2 + \mathrm{MS}_E},
+\label{eq:icc}
+\end{equation}
+where $\mathrm{MS}_A$ is the between-agent mean square and $\mathrm{MS}_E$ is the agent-by-episode residual mean square.
+
+For opportunity-conditioned focal rates (where trials with zero \texttt{in\_range\_eligible\_steps} have undefined rates and are excluded as missing rather than imputed as zero), the number of valid trials $n_i \le 15$ varies across agents ($N = \sum_{i=1}^{k} n_i$). We apply the standard unclipped one-way unbalanced ANOVA estimator $\mathrm{ICC}(1)$~\cite{nakagawa2010,shrout1979}:
+\begin{equation}
+\mathrm{ICC}(1) = \frac{\mathrm{MS}_B - \mathrm{MS}_W}{\mathrm{MS}_B + (n_0 - 1)\mathrm{MS}_W}, \quad
+n_0 = \frac{1}{k-1}\!\left(N - \frac{\sum_{i=1}^{k} n_i^2}{N}\right),
+\label{eq:icc1_unbal}
+\end{equation}
+where $\mathrm{MS}_B = \frac{1}{k-1}\sum_{i=1}^k n_i(\bar{y}_i - \bar{y})^2$ and $\mathrm{MS}_W = \frac{1}{N-k}\sum_{i=1}^k\sum_{t=1}^{n_i}(y_{it} - \bar{y}_i)^2$ (computed whenever $k\ge 3$ and $N-k\ge 1$). Using unclipped estimators permits small negative values when true variance is near zero (as in residualized focal probes and step-0 founders, $\mathrm{ICC}\in[-0.017,+0.012]$); across all 104 trained 48-episode matrices in Studies~2--4, $\mathrm{MS}_A > \mathrm{MS}_E$ everywhere (zero differences vs.\ zero-clipped estimates).
+
+\paragraph{Within-Episode Social Dependence and Cluster-Bootstrap Sensitivity.}
+In dyadic conditions (\texttt{persistent\_dyads} and \texttt{reshuffled\_dyads}), all 8 agents are evaluated concurrently within each episode and paired dyad members share a compartment, creating potential within-episode correlation across agents (e.g., negative correlation from resource competition). Standard two-way ANOVA $\mathrm{ICC}(C,1)$ removes additive episode main effects but does not explicitly model pairwise within-dyad correlation. To audit this directly, we (i) measure empirical within-dyad episode residual correlations $r(e_{it}, e_{jt})$ for fixed pairs vs.\ non-dyad pairs, and (ii) run a \emph{two-level hierarchical cluster bootstrap} ($B=2{,}000$ for ICC/mean contrasts; $B=1{,}000$ for drift gaps) that resamples founder blocks ($M=8$ with replacement) and \emph{whole episodes} ($n=48$ with replacement, keeping all 8 agents from each resampled episode intact so within-episode inter-agent dependence is preserved exactly; Appendix~Table~\ref{tab:app_dep}).
+
+\paragraph{Focal-Probe Outcome Units and Reproducible Residualization.}
+All \emph{raw} focal-probe firing outcomes are per-step rates bounded in $[0,1]$ (never raw counts), whereas derived rate deltas ($\in[-1,1]$) and OLS residuals are signed quantities:
+\begin{itemize}[leftmargin=*,itemsep=1pt,topsep=1pt]
+    \item $f_{it}$ (\texttt{beams\_fired\_rate} in \texttt{social\_no\_partner}): beams fired per active (unfrozen) step across the full 80-step partner-absent trial;
+    \item $b^{\mathrm{ready}}_{it}$ (\texttt{beams\_fired\_rate} in partner-present probe): total beams fired per active step across the full 80-step partner-present trial;
+    \item $Y_{it}$ (\texttt{targeted\_beams\_per\_active\_step}): targeted beams fired per active step across the full partner-present trial;
+    \item $C_{it}$ (\texttt{targeted\_beams\_when\_in\_range}): targeted beams fired per \texttt{in\_range\_eligible\_step} (undefined/missing when \texttt{in\_range\_eligible\_steps} $= 0$);
+    \item $C^{\mathrm{pre}}_{it}$ (pre-first-interaction in-range rate in \texttt{v6\_03}): targeted beams fired per \texttt{in\_range\_eligible\_step} accumulated strictly prior to the first joint interaction (before any freeze or inventory reset) in the partner-present trial.
+\end{itemize}
+Although every raw metric is expressed in units of beams per step, the denominators select different sets of steps: $f_{it}$ and $b^{\mathrm{ready}}_{it}$ average over all active steps in an 80-step trial, whereas $C_{it}$ and $C^{\mathrm{pre}}_{it}$ condition only on eligible in-range steps (and, for $C^{\mathrm{pre}}_{it}$, truncate the partner-present rollout at the first interaction). Because \texttt{social\_no\_partner} contains no partner and thus has no in-range subset or interaction event to truncate on, subtracting $f_{it}$ from $C_{it}$ or $C^{\mathrm{pre}}_{it}$ contrasts an opportunity-conditioned partner-present rate against a full-trial active-step partner-absent rate; we therefore treat $\Delta^{\mathrm{opp}}_{it}$ and $\Delta^{\mathrm{pre}}_{it}$ as \emph{diagnostic rate contrasts} rather than fully step-matched comparisons. All controls are computed \emph{within each population} (condition $\times$ founder seed, $k=8$ agents $\times$ $n=15$ paired trials; never pooled across founders):
+\begin{enumerate}[leftmargin=*,itemsep=1pt,topsep=2pt]
+    \item \emph{Balanced per-step residualization (\texttt{v5\_01}, \texttt{v6\_03}):} Let $\bar{f}_i = \frac{1}{15}\sum_{t=1}^{15} f_{it}$ be agent $i$'s mean partner-absent firing rate. Within each population, OLS fits $Y_{it} = \hat{\alpha} + \hat{\beta}\bar{f}_i + R_{it}$ across all 120 agent-trials, and $\mathrm{ICC}(C,1)$ (Eq.~\ref{eq:icc}) is computed on the $8\times 15$ signed residual matrix $R$.
+    \item \emph{Opportunity-conditioned residualization (\texttt{v6\_03}):} Restricted to trials with \texttt{in\_range\_eligible\_steps} $> 0$ (requiring $\ge 16$ eligible agent-trials per population), OLS fits $C_{it} = \hat{\alpha} + \hat{\beta}f_{it} + e_{it}$, and unbalanced $\mathrm{ICC}(1)$ (Eq.~\ref{eq:icc1_unbal}) is computed on the signed residuals $e_{it}$.
+    \item \emph{Paired context and diagnostic opportunity contrasts:} We compute the balanced full-trial context delta $\Delta^{\mathrm{ctx}}_{it} = b^{\mathrm{ready}}_{it} - f_{it}$ (both per active step) via $\mathrm{ICC}(C,1)$, and the diagnostic contrasts $\Delta^{\mathrm{opp}}_{it} = C_{it} - f_{it}$ and $\Delta^{\mathrm{pre}}_{it} = C^{\mathrm{pre}}_{it} - f_{it}$ (each subtracting full-trial partner-absent active-step rate $f_{it}$) via unbalanced $\mathrm{ICC}(1)$.
+\end{enumerate}
+
+\paragraph{Within-Set Split-Half Reliability References and Uncertainty Propagation.}
+Both observed cross-checkpoint stability and within-checkpoint reliability references use the \emph{exact same correlation statistic} (Spearman $\rho$ in the primary analysis; Pearson $r$ in Appendix~Table~\ref{tab:app_pearson}). For each population at checkpoint $t$, we draw 200 random balanced partitions of the fixed evaluation set (24-vs-24 for 48-episode evaluations; 8-vs-8 for 16-episode logs) and summarize that population's within-set split-half correlation as the mean $\bar{\rho}_{24,t}$ (or $\bar{\rho}_{8,t}$) over valid splits. Following classical attenuation theory~\cite{spearman1904}, we construct the two-endpoint \emph{within-set split-half reference} as $\sqrt{\bar{\rho}_{24,t_1}\,\bar{\rho}_{24,t_2}}$ (and $\sqrt{\bar{\rho}_{8,t_1}\,\bar{\rho}_{8,t_2}}$ for 16-episode logs). Because Table~\ref{tab:stability_primary} compares a 48-episode cross-checkpoint correlation against a 24-vs-24 split-half reference drawn from the same fixed episodes, we treat it as a within-set split-half reference---neither a literal ceiling nor a fully matched fresh-seed test--retest estimate.
+
+To confirm that episode-budget mismatch (48 vs.\ 24 episodes) and split-resampling variance do not drive the result, we run three sensitivity checks (Appendix~Table~\ref{tab:app_dep}): (i) a \emph{strictly matched 24-episode cross-checkpoint check} comparing 24-episode cross-checkpoint correlations (averaged across 200 disjoint and paired 24-vs-24 half-splits) directly against the 24-vs-24 split-half reference; (ii) \emph{single-split propagation} (1,000 draws of one random 24-vs-24 split per founder at each checkpoint); and (iii) the \emph{two-level hierarchical cluster bootstrap} (1,000 draws resampling founder blocks and whole episodes alongside fresh benchmark splits). Because frozen evaluations at 51.2k and 102.4k share deterministic episode reset seeds (\texttt{EVAL\_SEED}$+10s+109\,\mathrm{ep}$), our primary drift bootstrap uses \emph{paired episode resampling} (same 48 resampled episode indices at both checkpoints) and verifies robustness under \emph{independent episode resampling}.
+
+\paragraph{Paired-Block Inference, Cross-Fitting, and Multiplicity Families.}
+All between-condition and within-condition tests treat the $M=8$ founder blocks as the independent inferential units, reporting paired differences, 95\% $t$-CIs across founder blocks, two-sided paired-$t$ tests, and Wilcoxon signed-rank tests (plus TOST~\cite{lakens2017} for preregistered v4 equivalence). Familywise Holm--Bonferroni corrections ($p_{\mathrm{Holm}}$)~\cite{holm1979} are applied within pre-defined 3-test families: (i) the 3 pairwise condition contrasts per metric and checkpoint in Table~\ref{tab:main_m8}; (ii) the 3 within-condition drift tests per horizon, episode budget, and correlation metric in Table~\ref{tab:stability_primary} and Appendix~Tables~\ref{tab:app_late16}--\ref{tab:app_pearson} and~\ref{tab:app_dep}; and (iii) the 3 pairwise condition contrasts on short-window $76.8\text{k}\to 89.6\text{k}$ rank stability. Diagnostic focal follow-ups (Study~1), pilot learning gates and cross-fitted competence associations (Study~2), and descriptive portability checks (Study~3) are explicitly labeled exploratory and unadjusted. For competence--repeatability associations, 100 random 24-vs-24 partitions of the same 48-episode data average out split-choice variance (not 100 independent replications), with inference restricted to the $M=8$ founder blocks.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig1_focal_audit.pdf}
+    \caption{\textbf{Focal-Assay Diagnostic Audit (v4 Step-11,520 Checkpoints, $M=8$ Founder Blocks per Condition).} (A) Separate post-hoc strictly in-range follow-up probe (100\% of trials start with ready partner at $[9,10]$ on the beam line; bars and error bars show mean $\pm$ 95\% CI across the $M=8$ founder blocks). Raw firing outcomes (\texttt{Targeted beams/step}, \texttt{In-range firing rate}, \texttt{No-partner firing}) are per-step rates bounded in $[0,1]$; derived controls (\texttt{Context delta}, \texttt{Pre-hit opp. delta}, \texttt{In-range (resid. firing)}) are signed rate differences or OLS residuals (\texttt{Pre-hit opp. delta} contrasts pre-first-interaction in-range rate against full-trial active-step partner-absent rate as a diagnostic contrast). Balanced metrics use two-way unclipped $\mathrm{ICC}(C,1)$ (Eq.~\ref{eq:icc}); opportunity-conditioned metrics use unbalanced one-way $\mathrm{ICC}(1)$ (Eq.~\ref{eq:icc1_unbal}), as indicated under each bar. Apparent repeatability in targeted beams/step ($0.199/0.309$) and in-range firing rate ($0.259/0.266$) largely collapses after controlling for partner-absent firing propensity (residualized in-range $\mathrm{ICC}(1)$ $-0.009/-0.015$; context delta $-0.005/+0.006$; pre-first-interaction opportunity delta $+0.076/+0.061$), consistent with near-identical deterministic step-0 firing probabilities ($\bar{\rho}_{t=0}=0.991$, $|\Delta\pi_0|\approx 0.001$). (B) Observed preregistered v4 continuation MAD normalized by the fresh-seed test--retest noise floor (raw MADs printed above bars): targeted-beam continuation drift sits at $1.4\text{--}1.7\times$ the noise floor.}
+    \label{fig:audit}
+\end{figure*}
+
+\section{Experimental Results}
+
+\subsection{Study 1: Preregistered Focal Assay vs.\ Post-Hoc Strictly In-Range Follow-Up (v4, $M=8$ Blocks)}
+
+\paragraph{Preregistered v4 Assay, Geometry Audit, and Noise Floor.}
+In the preregistered v4 confirmatory study (seeds 4001--4008, step 11,520), \texttt{persistent\_dyads} and \texttt{reshuffled\_dyads} fell within prespecified equivalence bounds on \texttt{targeted\_beams\_per\_active\_step} ($\mathrm{ICC}(C,1)=0.182$ vs.\ $0.149$; $\Delta=+0.034$, 95\% CI $[-0.049,+0.116]$, raw $p=0.371$, $p_{\mathrm{TOST}}=0.006$ at $\pm 0.15$) and partner-swap retention ($\mathrm{MAD}_{\mathrm{swap}}=0.0080$ vs.\ $\mathrm{MAD}_{\mathrm{sham}}=0.0097$; raw $p=0.254$, $p_{\mathrm{TOST}}<0.001$).
+
+Auditing the exact core engine (\texttt{biorl\_core\_v4.py}, hash prefix \texttt{1464b408}, matching checkpoint metadata) and trial logs uncovered three confounds:
+\begin{enumerate}[leftmargin=*,itemsep=1pt,topsep=2pt]
+    \item \emph{Start-position geometry:} In the original 15-trial probe (\texttt{env\_seed}$=60000+137t$), the horizontal offset \texttt{offset\_c}$\in\{-1,0,+1\}$ placed the ready partner on the 3-tile beam line at $t=0$ on only \textbf{5/15 trials (33.3\%)}; on the remaining 10/15 trials the partner started at Manhattan distance 4 (out of range at $t=0$). Start-in-range trials yielded higher opportunity rates ($79.4\%/73.1\%$ vs.\ $68.0\%/66.7\%$).
+    \item \emph{Baseline firing overlap:} Across the $M=8$ founder blocks, within-population Spearman correlation between partner-absent firing rate (\texttt{social\_no\_partner}, $\mathrm{ICC}(C,1)=0.830/0.848$) and targeted beams/step averaged $\bar{\rho}=0.787$ (95\% CI across blocks $[0.687, 0.886]$) in \texttt{persistent\_dyads} and $0.778$ ($[0.639, 0.916]$) in \texttt{reshuffled\_dyads} (and $0.869$ / $0.787$ for opportunity-conditioned \texttt{targeted\_beams\_when\_in\_range}, whose raw $\mathrm{ICC}(1)$ was $0.250/0.282$). Per-population residualization collapsed targeted-beam $\mathrm{ICC}(C,1)$ to $-0.015$ (persistent) and $+0.007$ (reshuffled), with opportunity-aware residualized in-range $\mathrm{ICC}(1)$ $+0.002$ ($[-0.066,+0.070]$) and $+0.019$ ($[-0.054,+0.092]$).
+    \item \emph{Stochastic noise floor:} Re-evaluating the exact step-11,520 checkpoints with fresh action seeds gave test--retest noise-floor MADs of $0.0056$ (persistent) and $0.0039$ (reshuffled) for targeted beam rate; observed continuation MADs ($0.0080\text{--}0.0097$) were only $1.4\text{--}1.7\times$ the noise floor (Figure~\ref{fig:audit}B).
+\end{enumerate}
+
+\paragraph{Separate Post-Hoc Strictly In-Range Follow-Up Evaluation.}
+Because 10/15 original trials began out of range and successful interactions trigger inventory resets and 6-step freezes (causing partner-present and partner-absent rollouts to diverge after a hit), we conducted a \emph{separate, non-preregistered follow-up evaluation} on all 16 saved v4 step-11,520 checkpoints with the ready partner fixed at $[9,10]$ ($100\%$ pre-action in-range at $t=0$, matched to \texttt{social\_no\_partner} under identical RNG streams; Figure~\ref{fig:audit}A; exploratory, unadjusted):
+\begin{itemize}[leftmargin=*,itemsep=1pt,topsep=2pt]
+    \item \emph{Zero-divergence $t=0$ firing probabilities:} Before any movement or freeze, deterministic firing probabilities $\pi(a=\mathrm{fire}\mid s_0)$ correlated at $\bar{\rho}_{t=0}=0.991$ between partner-present and partner-absent states in both conditions, with mean difference $-0.0004$ ($[-0.0011,+0.0003]$) and $-0.0001$ ($[-0.0004,+0.0003]$) and $|\Delta\pi_0|\approx 0.001$.
+    \item \emph{Opportunity-aware and pre-interaction rollouts:} Raw targeted beams/step $\mathrm{ICC}(C,1)$ ($0.199/0.309$) and raw in-range firing-rate $\mathrm{ICC}(1)$ ($0.259$ $[0.128, 0.390]$ persistent; $0.266$ $[0.031, 0.502]$ reshuffled) correlated strongly with partner-absent firing rate ($\bar{\rho}=0.819$ / $0.824$) and collapsed to residualized in-range $\mathrm{ICC}(1)$ $-0.009$ ($[-0.070,+0.051]$) and $-0.015$ ($[-0.053,+0.023]$), with context-delta $\mathrm{ICC}(C,1)$ $-0.005$ / $+0.006$. Unresidualized pre-first-interaction diagnostic contrasts ($\Delta^{\mathrm{pre}}_{it} = C^{\mathrm{pre}}_{it} - f_{it}$, contrasting pre-hit in-range rate against full-trial partner-absent active-step rate) showed small residual $\mathrm{ICC}(1)$ ($+0.076$ $[-0.029,+0.181]$ persistent; $+0.061$ $[+0.004,+0.119]$ reshuffled).
+\end{itemize}
+Taken together, these original and follow-up results indicate that the apparent repeatability largely reflects baseline firing propensity in this assay; they serve as a measurement caution rather than evidence that agents learned social coordination or lack any social response.
+
+\begin{table*}[t]
+\centering
+\caption{\textbf{Exploratory Long-Horizon Study: Balanced $M=8$ Paired-Founder Contrasts at 48-Episode Precision (Seeds 5001--5008).} Both checkpoints use 48-episode frozen own-topology evaluations with unclipped $\mathrm{ICC}(C,1)$. Confidence intervals are across the $M=8$ founder blocks; familywise $p_{\mathrm{Holm}}$ adjusts across the 3 pairwise contrasts per metric and checkpoint. Nonsignificant ICC contrasts indicate no detected difference rather than equivalence; \texttt{solo}--vs.--dyad mean differences reflect combined differences in partner presence, per-agent resource supply, and competition.}
+\label{tab:main_m8}
+\small
+\begin{tabular}{@{}lllrrrrrrr@{}}
+\toprule
+Checkpoint & Metric & Contrast ($A - B$) & Mean $A$ & Mean $B$ & Diff & 95\% CI & Raw $p$ & $p_{\mathrm{Holm}}$ & Pos. \\
+\midrule
+\multirow{3}{*}{51.2k (48-ep)} & \multirow{3}{*}{ICC} & Persistent $-$ Reshuffled & 0.624 & 0.528 & $+0.095$ & $[-0.164, +0.355]$ & 0.413 & 0.827 & 5/8 \\
+ & & Persistent $-$ Solo & 0.624 & 0.619 & $+0.005$ & $[-0.226, +0.236]$ & 0.962 & 0.962 & 4/8 \\
+ & & Solo $-$ Reshuffled & 0.619 & 0.528 & $+0.091$ & $[-0.071, +0.252]$ & 0.225 & 0.676 & 6/8 \\
+\cmidrule(lr){2-10}
+\multirow{3}{*}{51.2k (48-ep)} & \multirow{3}{*}{Mean} & Persistent $-$ Reshuffled & 1.673 & 1.292 & $+0.381$ & $[-0.197, +0.959]$ & 0.163 & 0.327 & 6/8 \\
+ & & Persistent $-$ Solo & 1.673 & 1.938 & $-0.266$ & $[-0.926, +0.394]$ & 0.373 & 0.373 & 1/8 \\
+ & & Solo $-$ Reshuffled & 1.938 & 1.292 & $+0.647$ & $[+0.109, +1.185]$ & \textbf{0.025} & 0.075 & \textbf{8/8} \\
+\midrule
+\multirow{3}{*}{102.4k (48-ep)} & \multirow{3}{*}{ICC} & Persistent $-$ Reshuffled & 0.700 & 0.640 & $+0.061$ & $[-0.219, +0.340]$ & 0.624 & 1.000 & 4/8 \\
+ & & Persistent $-$ Solo & 0.700 & 0.745 & $-0.045$ & $[-0.276, +0.186]$ & 0.658 & 1.000 & 4/8 \\
+ & & Solo $-$ Reshuffled & 0.745 & 0.640 & $+0.106$ & $[-0.085, +0.296]$ & 0.231 & 0.693 & 5/8 \\
+\cmidrule(lr){2-10}
+\multirow{3}{*}{102.4k (48-ep)} & \multirow{3}{*}{Mean} & Persistent $-$ Reshuffled & 2.086 & 1.575 & $+0.511$ & $[-0.266, +1.287]$ & 0.164 & 0.328 & 6/8 \\
+ & & Persistent $-$ Solo & 2.086 & 2.464 & $-0.377$ & $[-1.278, +0.523]$ & 0.355 & 0.355 & 2/8 \\
+ & & Solo $-$ Reshuffled & 2.464 & 1.575 & $+0.888$ & $[+0.222, +1.554]$ & \textbf{0.016} & \textbf{0.048} & \textbf{7/8} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig2_long_horizon_assoc.pdf}
+    \caption{\textbf{Exploratory Long-Horizon Learning, Repeatability, and Cross-Fitted Competence--Repeatability Association ($M=8$ Founder Blocks, $0 \to 102.4\text{k}$ Steps).} (A) Mean foraging return (16-ep developmental logs; shaded ribbons show $\pm$ SEM across the $M=8$ founder blocks, $M=4$ for \texttt{solo\_matched}). Halving resource placement in \texttt{solo\_matched} lowers both supply and realized density ($10.42$ vs.\ $20.31$ resources) and substantially reduces foraging learning (failing the learning gate). (B) Foraging $\mathrm{ICC}(C,1)$ rises across all three standard-placement conditions (ribbons show $\pm$ SEM across founder blocks). (C) Plotted points and dashed reference line show full 48-episode descriptive values across all $N=48$ endpoints ($M=8$ founder blocks), whereas reported inferential slopes and unadjusted paired-$t$ $p$-values come from disjoint 24-episode cross-fitted splits (exploratory, unadjusted: pooled slope $+0.208 \pm 0.117$, raw $p=0.0015$, $8/8$ positive; condition- and checkpoint-adjusted $+0.232 \pm 0.206$, raw $p=0.016$, $6/8$ positive; positive in all $6/6$ individual cells, Table~\ref{tab:app_comp}).}
+    \label{fig:long_horizon}
+\end{figure*}
+
+\subsection{Study 2: Learning Gate, Long-Horizon Repeatability, Dependence Audit, and Competence Association}
+To move beyond v4's short horizon, we first ran a pilot learning gate on $M=4$ founder blocks (seeds 5001--5004) trained to 51,200 steps. Respecting founder-block pairing (averaging \texttt{persistent\_dyads} and \texttt{reshuffled\_dyads} within each block on 48-episode step-0 vs.\ step-51.2k evaluations; exploratory, unadjusted), foraging cleared the gate ($0.594 \to 1.606$, $2.71\times$ gain, $4/4$ founder blocks up, one-sided paired-$t$ raw $p=0.0043$; within-condition $4/4$ up in both \texttt{persistent} [$3.45\times$, raw $p=0.0044$] and \texttt{reshuffled} [$1.95\times$, raw $p=0.0216$]), whereas coordination did not clear the gate ($0.091 \to 0.185$, $2.03\times$, $3/4$ blocks up, one-sided raw $p=0.074$; \texttt{persistent} $p=0.073$, \texttt{reshuffled} $p=0.200$); the 6-step freeze opportunity cost and sparse credit assignment may have contributed, though these mechanisms were not tested separately. Scaling to the full balanced $M=8$ paired-founder design (seeds 5001--5008; 16-episode step-0 vs.\ step-51.2k logs) confirmed robust foraging acquisition in $8/8$ founder blocks within every condition (\texttt{persistent}: $0.615 \to 1.648$, $2.68\times$, two-sided raw $p=0.0011$; \texttt{reshuffled}: $0.614 \to 1.285$, $2.09\times$, raw $p=0.0002$; \texttt{solo}: $0.636 \to 1.900$, $2.99\times$, raw $p=0.0012$; all Wilcoxon $p=0.0078$), while coordination stayed low across the replication cohort ($0.078 \to 0.146$ persistent, $0.060 \to 0.131$ reshuffled). We therefore evaluated foraging return at 51.2k and 102.4k steps (Figure~\ref{fig:long_horizon} and Table~\ref{tab:main_m8}).
+
+\paragraph{Sensitivity to Founder Count, Solo Emergence, and Within-Episode Dependence.}
+On the initial four founder blocks (5001--5004), \texttt{persistent\_dyads} appeared to yield higher step-51.2k foraging ICC than \texttt{reshuffled\_dyads} ($0.790$ vs.\ $0.448$, raw paired $p=0.027$). Adding four independent founder blocks (5005--5008) reversed the sign on $3/4$ new blocks, eliminating any detected paired difference across $M=8$ ($\Delta\mathrm{ICC}=+0.095$, 95\% CI $[-0.164,+0.355]$, raw $p=0.413$, $p_{\mathrm{Holm}}=0.827$; Figure~\ref{fig:portability}A). At the final checkpoint (102.4k steps, 48-episode evaluations), repeatable foraging emerged in all three conditions, including the tested solo condition (\texttt{persistent\_dyads}: $0.700$; \texttt{solo}: $0.745$; \texttt{reshuffled\_dyads}: $0.640$; no reliable ICC difference detected, all $p_{\mathrm{Holm}}\ge 0.693$). Because nonsignificant contrasts with wide CIs do not establish equivalence, this study did not resolve whether training topology changes the magnitude of foraging repeatability; it shows that repeatable foraging emerged even in solo agents and that the initial $M=4$ contrast was sensitive to adding founders.
+
+Checking within-episode social dependence directly on the 48-episode data confirmed modest negative residual correlation between fixed dyad partners in \texttt{persistent\_dyads}, consistent with shared-compartment resource competition ($r=-0.134 \pm 0.098$ at 51.2k, raw $p=0.0061$ vs.\ 0 and $p=0.0025$ vs.\ non-dyad pairs $r=+0.005$; $r=-0.074 \pm 0.079$ at 102.4k, raw $p=0.0322$; absent in \texttt{solo}, $r=-0.026/-0.013$, raw $p\ge 0.24$). Resampling whole episodes and founder blocks jointly via our two-level hierarchical cluster bootstrap ($B=2{,}000$; Appendix~Table~\ref{tab:app_dep}) preserved all qualitative conclusions: every pairwise ICC difference 95\% CI spanned zero (e.g., \texttt{P$-$R}: $[-0.114,+0.294]$ at 51.2k, $[-0.149,+0.284]$ at 102.4k), while the \texttt{solo} vs.\ \texttt{reshuffled} mean difference stayed strictly positive ($[+0.262,+1.103]$ at 51.2k; $[+0.373,+1.374]$ at 102.4k).
+
+\paragraph{Condition Differences in Mean Return, Competence Association, and Placement Halving.}
+Observed mean foraging return was higher in \texttt{solo} than in \texttt{reshuffled\_dyads} on $8/8$ founder blocks at 51.2k ($\Delta=+0.647$, raw paired-$t$ $p=0.025$, $p_{\mathrm{Holm}}=0.075$; raw Wilcoxon $p=0.0078$) and $7/8$ blocks at 102.4k ($\Delta=+0.888$, raw paired-$t$ $p=0.016$, $p_{\mathrm{Holm}}=0.048$; Table~\ref{tab:main_m8}), whereas \texttt{persistent\_dyads} vs.\ \texttt{reshuffled\_dyads} was not statistically reliable ($p_{\mathrm{Holm}}=0.328$). Because \texttt{solo} places one agent in a compartment with $\approx 20.31$ initial resources while dyads share $\approx 20.31$ resources between two competing agents, this \texttt{solo}--vs.--\texttt{reshuffled} difference reflects the combined condition difference (partner presence, per-agent resource supply, and competition) rather than an isolated causal effect of partner reshuffling.
+
+In a secondary exploratory check of whether population mean foraging return is associated with $\mathrm{ICC}(C,1)$ beyond shared-episode noise, Figure~\ref{fig:long_horizon}C plots the full 48-episode descriptive values while inferential slopes are estimated on disjoint 24-episode halves (averaged over 100 random partitions solely to average out split choice, with inference over the $M=8$ founder blocks; exploratory, unadjusted):
+\begin{itemize}[leftmargin=*,itemsep=1pt,topsep=2pt]
+    \item \textbf{Pooled founder-aware cross-fitted association:} Per-founder slopes averaged $+0.208 \pm 0.117$ (95\% CI across blocks $[+0.110, +0.306]$, unadjusted paired-$t$ $p=0.0015$, unadjusted Wilcoxon $p=0.0078$, $8/8$ positive blocks; within-founder $r_{\mathrm{rm}}=0.661$, matching the un-split descriptive slope $+0.209 \pm 0.117$).
+    \item \textbf{Condition- and checkpoint-adjusted sensitivity analysis:} Demeaning each condition $\times$ checkpoint cell prior to cross-fitted per-founder regression retained a positive association (adjusted per-founder slope $+0.232 \pm 0.206$, 95\% CI $[+0.060, +0.405]$, unadjusted paired-$t$ $p=0.0155$, unadjusted Wilcoxon $p=0.0391$, $6/8$ positive blocks; adjusted $r_{\mathrm{rm}}=0.608$; two-way fixed-effects cross-fitted slope $+0.207$). Cross-fitted slopes and Pearson correlations were positive in all $6/6$ individual condition $\times$ checkpoint cells ($r=+0.432\text{ to }+0.953$, Appendix~Table~\ref{tab:app_comp}).
+\end{itemize}
+This confirms an empirical association robust to episode splitting, without establishing a causal or mechanistic coupling.
+
+Finally, in the $M=4$ \texttt{solo\_matched} diagnostic, halving placement attempts ($7+5$) reduced both per-arena total supply and realized resource density ($10.42 \pm 1.11$ vs.\ $20.31 \pm 1.68$ resources), halved step-0 random-policy return ($0.314$ vs.\ $0.631$), and substantially reduced foraging learning under the tested budget: \texttt{solo\_matched} did not pass the learning gate (16-ep mean $0.314 \to 0.413$, $1.31\times$ gain, $2/4$ blocks up, one-sided raw $p=0.222$; 48-ep final mean $0.405$, $1.29\times$ gain vs.\ $3.46\times$ in \texttt{solo}; Figure~\ref{fig:long_horizon}A--B). Because halving placement altered supply and density together, this check does not isolate which factor drove the reduced learning.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig3_portability.pdf}
+    \caption{\textbf{Paired $M=8$ Snapshot Repeatability and Complete 6-Cell Zero-Shot Cross-Play Portability (48 Episodes).} (A) Paired founder trajectories at step 51.2k separating the initial $M=4$ cohort (5001--5004, circles) from the replication cohort (5005--5008, squares), with mean $\pm$ 95\% CI across the $M=8$ founder blocks. Adding four blocks removes the initial persistent-dyad ICC gap (no reliable difference detected, all $p_{\mathrm{Holm}}\ge 0.68$). (B) Own-topology vs.\ cross/dyad-topology $\mathrm{ICC}(C,1)$ across all 6 condition--checkpoint cells lies tightly along $y=x$ (all ICC drops $\le 0.023$, raw $p\ge 0.22$), with strong descriptive within-population agent rank correlations ($\bar{\rho}=0.91\text{--}0.98$).}
+    \label{fig:portability}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\caption{\textbf{Zero-Shot Cross-Play Portability Across All 6 Condition--Checkpoint Cells (48 Episodes, $M=8$ Founder Blocks; Exploratory, Unadjusted).} Group-level repeatability transfer ($\mathrm{ICC}_{\mathrm{own}} - \mathrm{ICC}_{\mathrm{cross}}$) is paired with descriptive within-population agent-level rank preservation (each correlation is computed across the 8 agents within a population; all 95\% CIs are across the $M=8$ founder blocks, not across agents).}
+\label{tab:portability}
+\footnotesize
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+Condition @ Checkpoint & $\mathrm{ICC}_{\mathrm{own}}$ & $\mathrm{ICC}_{\mathrm{cross}}$ & Drop (95\% CI) & Raw $p$ & Agent $\bar{\rho}$ [95\% CI] & Min $\rho$ & Agent $\bar{r}$ \\
+\midrule
+Persistent @ 51.2k  & 0.624 & 0.601 & $+0.023\;[-0.026, +0.073]$ & 0.305 & $0.975\;[0.957, 0.994]$ & 0.929 & 0.985 \\
+Persistent @ 102.4k & 0.700 & 0.688 & $+0.012\;[-0.010, +0.034]$ & 0.223 & $0.958\;[0.920, 0.995]$ & 0.857 & 0.989 \\
+Reshuffled @ 51.2k  & 0.528 & 0.521 & $+0.008\;[-0.035, +0.050]$ & 0.691 & $0.911\;[0.828, 0.993]$ & 0.690 & 0.964 \\
+Reshuffled @ 102.4k & 0.640 & 0.635 & $+0.005\;[-0.046, +0.056]$ & 0.819 & $0.932\;[0.868, 0.995]$ & 0.786 & 0.987 \\
+Solo @ 51.2k        & 0.619 & 0.603 & $+0.016\;[-0.017, +0.049]$ & 0.295 & $0.913\;[0.842, 0.984]$ & 0.731 & 0.981 \\
+Solo @ 102.4k       & 0.745 & 0.740 & $+0.005\;[-0.020, +0.031]$ & 0.642 & $0.970\;[0.937, 1.000]$ & 0.881 & 0.995 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{\textbf{Primary Longitudinal Rank Stability (48-Episode Frozen Evaluations, $51.2\text{k} \to 102.4\text{k}$, Spearman $\rho$, $M=8$ Founder Blocks per Condition).} Observed 48-episode cross-checkpoint Spearman $\rho$ is compared against the matched-statistic 24-vs-24 within-set split-half reference $\sqrt{\bar{\rho}_{24,51\mathrm{k}}\,\bar{\rho}_{24,102\mathrm{k}}}$ (mean $\pm$ between-founder SD across $M=8$ blocks; median within-founder split SD across 200 partitions is $0.029\text{--}0.059$). Significance tests are conducted within each condition across the 8 founder blocks ($8/8$ blocks positive per condition) with Holm adjustment ($p_{\mathrm{Holm}}$) across the 3 conditions. Strictly matched 24-episode cross-checkpoint halves, 16-episode late-window logs, Pearson $r$, and cluster-bootstrap sensitivity checks appear in Appendix~A (Tables~\ref{tab:app_late16}--\ref{tab:app_dep}).}
+\label{tab:stability_primary}
+\footnotesize
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Condition & $\bar{\rho}_{24}$ @ 51.2k & $\bar{\rho}_{24}$ @ 102.4k & Split-Half Ref. & Obs.\ $\rho_{51\to 102}$ & Gap & Raw $t$-$p$ ($p_{\mathrm{Holm}}$) / Raw W-$p$ ($p_{\mathrm{Holm}}$) & Pos. \\
+\midrule
+Solo       & $0.902 \pm 0.088$ & $0.921 \pm 0.088$ & $0.909 \pm 0.063$ & $0.363 \pm 0.369$ & $+0.546$ & $0.0016$ ($0.0049$) / $0.0078$ ($0.0234$) & \textbf{8/8} \\
+Persistent & $0.934 \pm 0.044$ & $0.943 \pm 0.044$ & $0.938 \pm 0.039$ & $0.597 \pm 0.336$ & $+0.341$ & $0.0170$ ($0.0170$) / $0.0078$ ($0.0234$) & \textbf{8/8} \\
+Reshuffled & $0.887 \pm 0.069$ & $0.922 \pm 0.042$ & $0.904 \pm 0.042$ & $0.452 \pm 0.304$ & $+0.451$ & $0.0065$ ($0.0130$) / $0.0078$ ($0.0234$) & \textbf{8/8} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Study 3: Zero-Shot Cross-Play Portability (48 Episodes, $M=8$ Blocks)}
+To test whether within-population repeatability and agent rankings persist under the tested topology changes, we evaluated frozen checkpoints zero-shot under cross topologies (\texttt{persistent} in \texttt{reshuffled}, \texttt{reshuffled} in \texttt{persistent}, and \texttt{solo} in \texttt{reshuffled\_dyads}; 48 episodes each) across all 6 condition--checkpoint cells (Figure~\ref{fig:portability}B and Table~\ref{tab:portability}; exploratory, unadjusted). Group-level ICC transferred with negligible mean change (all mean drops $\le 0.023$, all raw paired $p\ge 0.22$). Descriptively, within each 8-agent population, agent-level foraging rankings showed strong preservation between own and cross/dyad topologies (mean Spearman $\bar{\rho}=0.911\text{--}0.975$, 95\% CIs across the 8 founder blocks $[0.828, 0.993]$ to $[0.957, 0.994]$, medians $0.929\text{--}0.976$; mean Pearson $\bar{r}=0.964\text{--}0.995$). Because each rank correlation summarizes only 8 agents per population, these statistics provide strong descriptive evidence that foraging differences are largely preserved in frozen-agent behavior under the tested evaluation contexts.
+
+\subsection{Study 4: Longitudinal Rank Drift Across All Three Conditions ($M=8$ Blocks)}
+Finally, we tested whether repeatable, portable foraging profiles persist over training by comparing cross-checkpoint Spearman rank correlations against matched-statistic within-set split-half reliability references (Figure~\ref{fig:drift}, Table~\ref{tab:stability_primary}, and Appendix~Tables~\ref{tab:app_late16}--\ref{tab:app_dep}). Because these references come from repeated 24-vs-24 (or 8-vs-8) splits of the same fixed evaluation sets rather than fresh-seed test--retest runs, they serve as within-set split-half references rather than ceilings or fully matched test--retest estimates.
+
+\begin{enumerate}[leftmargin=*,itemsep=2pt,topsep=2pt]
+    \item \textbf{Primary 48-Episode Analysis ($51.2\text{k}\to 102.4\text{k}$, Table~\ref{tab:stability_primary}):} Within each condition, $8/8$ founder blocks showed positive gaps (24/24 observed gaps across the three conditions; Figure~\ref{fig:drift}B). Within-condition tests across the 8 founder blocks confirmed that observed 48-episode cross-checkpoint Spearman correlations fell reliably below the 24-vs-24 within-set split-half references in \texttt{solo} (gap $+0.546$, raw paired-$t$ $p=0.0016$, $p_{\mathrm{Holm}}=0.0049$), \texttt{persistent\_dyads} ($+0.341$, raw $p=0.0170$, $p_{\mathrm{Holm}}=0.0170$), and \texttt{reshuffled\_dyads} ($+0.451$, raw $p=0.0065$, $p_{\mathrm{Holm}}=0.0130$; all raw Wilcoxon $p=0.0078$, $p_{\mathrm{Holm}}=0.0234$). All three sensitivity checks confirmed drift below these within-set split-half references (Appendix~Tables~\ref{tab:app_pearson} and~\ref{tab:app_dep}):
+    \begin{itemize}[leftmargin=*,itemsep=1pt,topsep=1pt]
+        \item \emph{Strictly matched 24-episode cross-checkpoint check:} Recomputing cross-checkpoint correlations on 24 episodes per endpoint (200 disjoint half-splits) against the exact same 24-vs-24 split-half reference gave gaps of $+0.498$ (\texttt{solo}, $p_{\mathrm{Holm}}=0.0032$), $+0.353$ (\texttt{persistent}, $p_{\mathrm{Holm}}=0.0172$), and $+0.492$ (\texttt{reshuffled}, $p_{\mathrm{Holm}}=0.0032$; $8/8$ blocks and Wilcoxon $p_{\mathrm{Holm}}=0.0234$ in all three; paired 24-ep halves gave $+0.499$, $+0.352$, $+0.489$).
+        \item \emph{Single-split and cluster-bootstrap propagation:} Under single-split propagation (1,000 draws), all 1,000 draws yielded raw $p<0.05$ per condition (95th-percentile raw $p\le 0.0221$). Under the two-level paired-episode founder $\times$ episode cluster bootstrap (resampling the shared evaluation episode seeds jointly across 51.2k and 102.4k while preserving within-episode dependence), all 1,000 bootstrap draws were positive in every condition (\texttt{solo}: $+0.501$, 95\% CI $[+0.306,+0.686]$; \texttt{persistent}: $+0.354$, $[+0.148,+0.588]$; \texttt{reshuffled}: $+0.491$, $[+0.290,+0.694]$), and independent-episode resampling yielded nearly identical intervals ($[+0.302,+0.690]$, $[+0.154,+0.581]$, $[+0.291,+0.706]$; all 1,000 draws positive).
+        \item \emph{Matched Pearson $r$ check:} Repeating Table~\ref{tab:stability_primary} with Pearson $r$ on both sides showed $8/8$ positive blocks per condition (paired-$t$ $p_{\mathrm{Holm}}\le 0.0243$, Wilcoxon $p_{\mathrm{Holm}}=0.0234$; Appendix~Table~\ref{tab:app_pearson}).
+    \end{itemize}
+    \item \textbf{Supporting 16-Episode Late-Window Analysis ($76.8\text{k}\to 102.4\text{k}$, Appendix~Table~\ref{tab:app_late16}):} Over the final 25.6k steps, observed Spearman correlations also fell below matched 8-vs-8 within-set split-half references in \texttt{solo} ($7/8$ positive, gap $+0.316$, raw paired-$t$ $p=0.0061$, $p_{\mathrm{Holm}}=0.0183$, raw Wilcoxon $p=0.0156$, $p_{\mathrm{Holm}}=0.0312$), \texttt{persistent\_dyads} ($8/8$ positive, gap $+0.321$, raw $p=0.0100$, $p_{\mathrm{Holm}}=0.0183$, raw Wilcoxon $p=0.0078$, $p_{\mathrm{Holm}}=0.0234$), and \texttt{reshuffled\_dyads} ($7/8$ positive, gap $+0.448$, raw $p=0.0061$, $p_{\mathrm{Holm}}=0.0183$, raw Wilcoxon $p=0.0156$, $p_{\mathrm{Holm}}=0.0312$). On the short $76.8\text{k}\to 89.6\text{k}$ window, \texttt{reshuffled\_dyads} showed lower rank stability than \texttt{solo} under these conditions ($\Delta\rho=+0.348$, 95\% CI across blocks $[+0.137,+0.559]$, $p_{\mathrm{Holm}}=0.0178$, raw Wilcoxon $p=0.0078$, $8/8$ blocks), while \texttt{persistent\_dyads} was closer to \texttt{solo} ($\Delta\rho_{\mathrm{P-S}}=-0.068$, raw $p=0.251$; $\Delta\rho_{\mathrm{P-R}}=+0.280$, raw $p=0.0465$, $p_{\mathrm{Holm}}=0.093$). Over longer spans, between-condition differences were not statistically reliable ($p_{\mathrm{Holm}}\ge 0.55$).
+\end{enumerate}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig4_longitudinal_drift.pdf}
+    \caption{\textbf{Matched-Statistic Longitudinal Rank Stability vs.\ Within-Set Split-Half References ($M=8$ Founder Blocks per Condition).} (A) Mean Spearman $\rho$ ($\pm$ SEM across the $M=8$ founder blocks) comparing observed cross-checkpoint stability against within-set split-half Spearman references for the primary 48-episode span ($51.2\text{k}\to 102.4\text{k}$ vs.\ 24-vs-24 reference, left) and supporting 16-episode late windows ($76.8\text{k}\to 89.6\text{k}\to 102.4\text{k}$ vs.\ 8-vs-8 reference, right). (B) Per-founder 48-episode drift gaps ($\sqrt{\bar{\rho}_{24,51\mathrm{k}}\,\bar{\rho}_{24,102\mathrm{k}}} - \rho_{51\mathrm{k}\to 102\mathrm{k}}$) with mean $\pm$ 95\% CI across the $M=8$ founder blocks: $8/8$ founder blocks are positive within each condition (24/24 observed gaps across the three conditions), with significance tests conducted within each condition across the 8 founder blocks (Holm-adjusted paired-$t$ $p_{\mathrm{Holm}}$ shown; raw paired-$t$ $p\in\{0.0016, 0.0170, 0.0065\}$, raw Wilcoxon $p=0.0078$, Wilcoxon $p_{\mathrm{Holm}}=0.0234$).}
+    \label{fig:drift}
+\end{figure*}
+
+\section{Discussion}
+Our empirical audit illustrates a clear measurement lesson for MARL: in this setting, repeatability at a single checkpoint does not by itself establish social specialization or temporal stability, so repeatability, portability, and stability require separate controls and tests.
+
+Motivated by these findings, we offer four \textbf{evaluation recommendations} illustrated by this study:
+\begin{enumerate}[leftmargin=*,itemsep=2pt,topsep=3pt]
+    \item \textbf{Apply a Founder-Block Competence Learning Gate:} Confirm reliable task acquisition over step-0 cloned founders (respecting founder-block pairing) before interpreting behavioral variance as functional specialization.
+    \item \textbf{Control for Baseline Action Propensity, Start Geometry, and Noise Floors:} Pair social probes with partner-absent controls in matched rate units, specify residualization and balanced/unbalanced ICC estimators explicitly, verify starting interaction opportunity and pre-interaction firing probabilities, and benchmark continuation drift against fresh-seed test--retest noise floors.
+    \item \textbf{Account for Resource-Competition Confounds, Episode Dependence, and Founder-Block Sizing:} Recognize that matching per-area resource density in solo vs.\ dyadic arenas does not match per-agent resource supply or competition; verify realized resource counts and within-episode inter-agent residual dependence (using cluster-level resampling where agents share episodes); use episode cross-fitting and condition/checkpoint adjustment for competence--repeatability associations; and size founder blocks by power or confidence-interval precision rather than relying on small pilot cohorts ($M=8$ was the design used here).
+    \item \textbf{Separate Repeatability, Portability, and Temporal Stability:} Report both group ICC and within-population agent rank preservation (with founder-level uncertainty) under cross-context transfer, and compare cross-checkpoint stability against matched-statistic within-set split-half references (including matched-budget half-split and uncertainty-propagation checks).
+\end{enumerate}
+
+\paragraph{Limitations.}
+Six scope boundaries apply. First, all experiments examine one 2D gridworld substrate and one independent recurrent PPO setup; replicating these audits in independent environments (e.g., Melting Pot~\cite{leibo2021}) and centralized-critic or parameter-sharing architectures remains open. Second, because \texttt{solo} places one agent in a compartment with $\approx 20.31$ resources while dyadic conditions share $\approx 20.31$ resources between two agents, our design does not isolate social topology from per-agent resource supply and foraging competition; isolating those factors requires a control matching per-agent supply and encounter rate simultaneously. Third, standard two-way ANOVA $\mathrm{ICC}(C,1)$ does not explicitly model pairwise within-dyad correlation ($r=-0.134$ at 51.2k in \texttt{persistent\_dyads}); while our whole-episode cluster bootstrap confirms that condition contrasts and drift gaps are robust to this dependence, hierarchical dyad-level models should be explored when dyadic competition is stronger. Fourth, social coordination did not clear the learning gate under our reward and 6-step freeze mechanics, and successful focal-probe interactions cause rollouts to diverge after the first hit (mitigated here via $t=0$ firing probabilities and pre-first-interaction metrics). Fifth, fixed 128-step episodes were treated as terminal in GAE bootstrapping across v5/v6 runs to maintain exact cross-seed parity; time-limit value bootstrapping~\cite{pardo2018} should be preferred in future benchmarks. Sixth, our longitudinal reliability references rely on repeated split-half resampling within fixed 48- and 16-episode evaluation sets rather than independent fresh-seed test--retest evaluations at both checkpoints.
+
+\paragraph{Reproducibility and Artifacts.}
+All analyses trace directly to the verified core module (\texttt{biorl\_core\_v4.py}, version \texttt{v4.0}, hash prefix \texttt{1464b408}; full SHA-256 in Appendix~A), the timestamped v4 preregistration (\texttt{STUDY\_PROTOCOL\_v4.md}, Oct 27, 2026), the complete training, evaluation, and audit notebooks (\texttt{02\_v4}--\texttt{05\_v4}, \texttt{v5\_01}--\texttt{v5\_06}, \texttt{v6\_00}--\texttt{v6\_03}), the standalone table verification script (\texttt{reproduce\_paper.py}), and seed-level CSV outputs. The complete archival release (including configurations and preregistration) is available at:
+\begin{quote}
+\small\url{https://github.com/purohitv/BioBI/releases/tag/v1.0-preprint}
+\end{quote}
+
+\section{Conclusion}
+In this controlled foraging-and-coordination game, frozen-agent foraging rankings transferred across tested evaluation topologies at single checkpoints across all three conditions---including solo-trained agents---yet were substantially less stable across training checkpoints relative to matched-statistic within-set split-half references. Together with our focal-probe audit showing that apparent social repeatability largely reflects baseline firing propensity in this assay, these results underscore that repeatability, cross-context portability, and temporal stability are distinct properties requiring separate controls and tests in multi-agent reinforcement learning.
+
+\begin{thebibliography}{25}
+\small
+\bibitem{agarwal2021}
+R.~Agarwal, M.~Schwarzer, P.~S.~Castro, A.~C.~Courville, and M.~G.~Bellemare.
+\newblock Deep reinforcement learning at the edge of the statistical precipice.
+\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~34, pp.~29304--29320, 2021.
+
+\bibitem{bettini2023}
+M.~Bettini, A.~Shankar, and A.~Prorok.
+\newblock Heterogeneous multi-robot reinforcement learning.
+\newblock In \emph{Proceedings of the 22nd International Conference on Autonomous Agents and Multiagent Systems (AAMAS)}, pp.~1485--1494, 2023.
+
+\bibitem{bierbach2017}
+D.~Bierbach, K.~L.~Laskowski, and M.~Wolf.
+\newblock Behavioural individuality in clonal fish arises despite near-identical rearing conditions.
+\newblock \emph{Nature Communications}, 8(1):15361, 2017.
+
+\bibitem{dall2004}
+S.~R.~X.~Dall, A.~I.~Houston, and J.~M.~McNamara.
+\newblock The behavioural ecology of personality: Consistent individual differences from an adaptive perspective.
+\newblock \emph{Ecology Letters}, 7(8):734--739, 2004.
+
+\bibitem{eysenbach2019}
+B.~Eysenbach, A.~Gupta, J.~Ibarz, and S.~Levine.
+\newblock Diversity is all you need: Learning skills without a reward function.
+\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2019.
+
+\bibitem{frankenhuis2019}
+W.~E.~Frankenhuis, K.~Panchanathan, and A.~G.~Barto.
+\newblock Enriching behavioral ecology with reinforcement learning methods.
+\newblock \emph{Behavioural Processes}, 161:94--100, 2019.
+
+\bibitem{govoni2026}
+P.~Govoni, P.~Bartashevich, C.~Bergerot, V.~Chirkov, V.~Lecheval, and P.~Romanczuk.
+\newblock From optimal policies to individual differences: Rethinking reinforcement learning for biology.
+\newblock In O.~Brock, V.~Mengers, and J.~Krichmar, editors, \emph{From Animals to Animats 18 (SAB 2026)}, Lecture Notes in Computer Science, vol.~16965, pp.~258--269, Springer Nature Switzerland, 2026. doi:10.1007/978-3-032-39953-3\_21.
+
+\bibitem{henderson2018}
+P.~Henderson, R.~Islam, P.~Bachman, J.~Pineau, D.~Precup, and D.~Meger.
+\newblock Deep reinforcement learning that matters.
+\newblock In \emph{AAAI Conference on Artificial Intelligence}, vol.~32, 2018.
+
+\bibitem{hernandez2017}
+P.~Hernandez-Leal, M.~Kaisers, T.~Baarslag, and E.~Munoz~de~Cote.
+\newblock A survey of learning in multiagent environments: Dealing with non-stationarity.
+\newblock \emph{arXiv preprint arXiv:1707.09183}, 2017.
+
+\bibitem{holm1979}
+S.~Holm.
+\newblock A simple sequentially rejective multiple test procedure.
+\newblock \emph{Scandinavian Journal of Statistics}, 6(2):65--70, 1979.
+
+\bibitem{koster2025}
+R.~K\"{o}ster, E.~A.~Du\'{e}\~{n}ez-Guzm\'{a}n, W.~A.~Cunningham, and J.~Z.~Leibo.
+\newblock Tabula rasa agents display emergent in-group behavior.
+\newblock \emph{Proceedings of the National Academy of Sciences (PNAS)}, 122(25):e2319947121, 2025. doi:10.1073/pnas.2319947121.
+
+\bibitem{lakens2017}
+D.~Lakens.
+\newblock Equivalence tests: A practical primer for $t$ tests, correlations, and meta-analyses.
+\newblock \emph{Social Psychological and Personality Science}, 8(4):355--362, 2017.
+
+\bibitem{laskowski2022}
+K.~L.~Laskowski, C.-C.~Chang, K.~Sheehy, and J.~Agui\~{n}aga.
+\newblock Consistent individual behavioral variation: What do we know and where are we going?
+\newblock \emph{Annual Review of Ecology, Evolution, and Systematics}, 53:161--182, 2022.
+
+\bibitem{leibo2021}
+J.~Z.~Leibo, E.~A.~Du\'{e}\~{n}ez-Guzm\'{a}n, A.~Vezhnevets, J.~P.~Agapiou, P.~Sunehag, R.~K\"{o}ster, J.~Matyas, C.~Beattie, I.~Mordatch, and T.~Graepel.
+\newblock Scalable evaluation of multi-agent reinforcement learning with Melting Pot.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, pp.~6187--6199, 2021.
+
+\bibitem{li2021cds}
+C.~Li, T.~Wang, C.~Wu, Q.~Zhao, J.~Yang, and C.~Zhang.
+\newblock Celebrating diversity in shared multi-agent reinforcement learning.
+\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~34, pp.~3991--4002, 2021.
+
+\bibitem{mcgraw1996}
+K.~O.~McGraw and S.~P.~Wong.
+\newblock Forming inferences about some intraclass correlation coefficients.
+\newblock \emph{Psychological Methods}, 1(1):30--46, 1996.
+
+\bibitem{montiglio2013}
+P.-O.~Montiglio, C.~Ferrari, and D.~R\'{e}ale.
+\newblock Social niche specialization under constraints: Personality, social interactions and environmental heterogeneity.
+\newblock \emph{Philosophical Transactions of the Royal Society B}, 368(1618):20120343, 2013.
+
+\bibitem{nakagawa2010}
+S.~Nakagawa and H.~Schielzeth.
+\newblock Repeatability for Gaussian and non-Gaussian data: A practical guide for biologists.
+\newblock \emph{Biological Reviews}, 85(4):935--956, 2010.
+
+\bibitem{papoudakis2021}
+G.~Papoudakis, F.~Christianos, L.~Sch\"{a}fer, and S.~V.~Albrecht.
+\newblock Benchmarking multi-agent deep reinforcement learning algorithms in cooperative tasks.
+\newblock In \emph{NeurIPS Datasets and Benchmarks Track}, 2021.
+
+\bibitem{pardo2018}
+F.~Pardo, A.~Tavakoli, V.~Levdik, and P.~Kormushev.
+\newblock Time limits in reinforcement learning.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, pp.~4045--4054, 2018.
+
+\bibitem{pugh2016}
+J.~K.~Pugh, L.~B.~Soros, and K.~O.~Stanley.
+\newblock Quality diversity: A new frontier for evolutionary computation.
+\newblock \emph{Frontiers in Robotics and AI}, 3:40, 2016.
+
+\bibitem{schulman2016}
+J.~Schulman, P.~Moritz, S.~Levine, M.~Jordan, and P.~Abbeel.
+\newblock High-dimensional continuous control using generalized advantage estimation.
+\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2016.
+
+\bibitem{schulman2017}
+J.~Schulman, F.~Wolski, P.~Dhariwal, A.~Radford, and O.~Klimov.
+\newblock Proximal policy optimization algorithms.
+\newblock \emph{arXiv preprint arXiv:1707.06347}, 2017.
+
+\bibitem{shrout1979}
+P.~E.~Shrout and J.~L.~Fleiss.
+\newblock Intraclass correlations: Uses in assessing rater reliability.
+\newblock \emph{Psychological Bulletin}, 86(2):420--428, 1979.
+
+\bibitem{spearman1904}
+C.~Spearman.
+\newblock The proof and measurement of association between two things.
+\newblock \emph{American Journal of Psychology}, 15(1):72--101, 1904.
+\end{thebibliography}
+
+\clearpage
+\appendix
+\renewcommand{\thetable}{A\arabic{table}}
+\setcounter{table}{0}
+
+\section{Supplementary Tables and Artifact Provenance}
+
+\paragraph{Artifact Provenance.}
+Core engine file: \texttt{biorl\_core\_v4.py} (version \texttt{v4.0}). Full SHA-256 digest verified against saved v4 checkpoints:
+\begin{center}
+\footnotesize\texttt{1464b4081998b41f8674ed753dbedc6d}\\
+\texttt{77649781f792c8755463aa689afc36f5}
+\end{center}
+All numbers in Tables~\ref{tab:main_m8}--\ref{tab:stability_primary} and Tables~\ref{tab:app_late16}--\ref{tab:app_dep} can be reproduced directly from the archived CSV bundle via \texttt{python reproduce\_paper.py}.
+
+\begin{table*}[h]
+\centering
+\caption{\textbf{Supporting Late-Window Longitudinal Stability (16-Episode Developmental Logs, $76.8\text{k} \to 102.4\text{k}$, Spearman $\rho$, $M=8$ Founder Blocks per Condition).} Observed Spearman $\rho_{76\to 102}$ is compared against the matched-statistic 8-vs-8 within-set split-half reference $\sqrt{\bar{\rho}_{8,76\mathrm{k}}\,\bar{\rho}_{8,102\mathrm{k}}}$ (200 random splits). Holm adjustment ($p_{\mathrm{Holm}}$) is across the 3 conditions.}
+\label{tab:app_late16}
+\footnotesize
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Condition & $\rho_{76\to 89}$ & $\bar{\rho}_{8}$ @ 76.8k & $\bar{\rho}_{8}$ @ 102.4k & Split-Half Ref. & Obs.\ $\rho_{76\to 102}$ & Gap: Raw $t$-$p$ ($p_{\mathrm{Holm}}$) / Raw W-$p$ ($p_{\mathrm{Holm}}$) & Pos. \\
+\midrule
+Solo       & $0.747 \pm 0.126$ & $0.857 \pm 0.064$ & $0.859 \pm 0.168$ & $0.854 \pm 0.105$ & $0.538 \pm 0.254$ & $+0.316$: $0.0061$ ($0.0183$) / $0.0156$ ($0.0312$) & 7/8 \\
+Persistent & $0.679 \pm 0.222$ & $0.866 \pm 0.104$ & $0.893 \pm 0.043$ & $0.878 \pm 0.070$ & $0.557 \pm 0.310$ & $+0.321$: $0.0100$ ($0.0183$) / $0.0078$ ($0.0234$) & \textbf{8/8} \\
+Reshuffled & $0.399 \pm 0.212$ & $0.793 \pm 0.114$ & $0.810 \pm 0.223$ & $0.790 \pm 0.147$ & $0.342 \pm 0.284$ & $+0.448$: $0.0061$ ($0.0183$) / $0.0156$ ($0.0312$) & 7/8 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[h]
+\centering
+\caption{\textbf{Pearson $r$ Sensitivity Check for Primary Longitudinal Stability (48-Episode Frozen Evaluations, $51.2\text{k} \to 102.4\text{k}$, $M=8$ Founder Blocks per Condition).} Both observed cross-checkpoint stability and 24-vs-24 within-set split-half references use Pearson $r$ (200 random splits). Holm adjustment ($p_{\mathrm{Holm}}$) is across the 3 conditions.}
+\label{tab:app_pearson}
+\footnotesize
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Condition & $\bar{r}_{24}$ @ 51.2k & $\bar{r}_{24}$ @ 102.4k & Split-Half Ref. & Obs.\ $r_{51\to 102}$ & Gap & Raw $t$-$p$ ($p_{\mathrm{Holm}}$) / Raw W-$p$ ($p_{\mathrm{Holm}}$) & Pos. \\
+\midrule
+Solo       & $0.976 \pm 0.017$ & $0.987 \pm 0.012$ & $0.981 \pm 0.014$ & $0.686 \pm 0.236$ & $+0.295$ & $0.0078$ ($0.0213$) / $0.0078$ ($0.0234$) & \textbf{8/8} \\
+Persistent & $0.969 \pm 0.039$ & $0.979 \pm 0.026$ & $0.974 \pm 0.026$ & $0.650 \pm 0.344$ & $+0.324$ & $0.0243$ ($0.0243$) / $0.0078$ ($0.0234$) & \textbf{8/8} \\
+Reshuffled & $0.964 \pm 0.025$ & $0.970 \pm 0.042$ & $0.967 \pm 0.022$ & $0.634 \pm 0.256$ & $+0.333$ & $0.0071$ ($0.0213$) / $0.0078$ ($0.0234$) & \textbf{8/8} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[h]
+\centering
+\caption{\textbf{Condition $\times$ Checkpoint Cross-Fitted Competence--Repeatability Sensitivity Analysis ($M=8$ Independent Founder Blocks per Cell, 48-Episode Evaluations; Exploratory, Unadjusted).} Mean foraging return and unclipped $\mathrm{ICC}(C,1)$ are computed on disjoint 24-episode halves (swapped and averaged across 100 random partitions of the same data). All 6 individual cells exhibit positive cross-fitted slopes and Pearson correlations.}
+\label{tab:app_comp}
+\small
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Condition & Checkpoint & Cross-Fit $r$ & Cross-Fit $\rho$ & Cross-Fit Slope & Un-Split $r$ (Raw $p$) & Blocks ($M$) \\
+\midrule
+Persistent & 51.2k  & $+0.593$ & $+0.774$ & $+0.256$ & $+0.599$ ($0.117$) & 8 \\
+Solo       & 51.2k  & $+0.694$ & $+0.612$ & $+0.153$ & $+0.713$ ($0.047$) & 8 \\
+Reshuffled & 51.2k  & $+0.599$ & $+0.596$ & $+0.383$ & $+0.615$ ($0.105$) & 8 \\
+Persistent & 102.4k & $+0.953$ & $+0.874$ & $+0.274$ & $+0.962$ ($0.0001$) & 8 \\
+Solo       & 102.4k & $+0.432$ & $-0.046$ & $+0.071$ & $+0.442$ ($0.272$) & 8 \\
+Reshuffled & 102.4k & $+0.657$ & $+0.570$ & $+0.485$ & $+0.669$ ($0.070$) & 8 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[h]
+\centering
+\caption{\textbf{Within-Episode Dyadic Dependence, Matched 24-Episode Cross-Checkpoint Budget, and Two-Level Founder $\times$ Episode Cluster-Bootstrap Sensitivity Analysis (48-Episode Evaluations).} Whole-episode resampling preserves within-episode inter-agent correlations identically while propagating founder-level and episode-level uncertainty. For matched 24-episode drift rows, both cross-checkpoint stability (disjoint 24-ep halves) and the split-half reference use 24 episodes per endpoint (Holm-adjusted across the 3 conditions); paired 24-ep halves yield virtually identical gaps ($+0.499, +0.352, +0.489$).}
+\label{tab:app_dep}
+\footnotesize
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Sensitivity Check & Estimate & 95\% CI / Bench. & Key Diagnostic \\
+\midrule
+Within-dyad ep.\ residual $r$ (Persistent @ 51.2k)  & $-0.134$ & $[-0.216, -0.052]$ & Raw $p=0.0061$ vs.\ 0; vs.\ non-dyad $+0.005$ ($p=0.0025$) \\
+Within-dyad ep.\ residual $r$ (Persistent @ 102.4k) & $-0.074$ & $[-0.140, -0.008]$ & Raw $p=0.0322$ vs.\ 0; vs.\ non-dyad $-0.007$ ($p=0.0353$) \\
+Cluster-boot 51.2k ICC diff (\texttt{P$-$R})        & $+0.095$ & $[-0.114, +0.294]$ & $B=2{,}000$ founder $\times$ whole-episode bootstrap \\
+Cluster-boot 102.4k ICC diff (\texttt{P$-$R})       & $+0.061$ & $[-0.149, +0.284]$ & $B=2{,}000$ founder $\times$ whole-episode bootstrap \\
+Cluster-boot 102.4k Mean diff (\texttt{S$-$R})      & $+0.888$ & $[+0.373, +1.374]$ & $B=2{,}000$ founder $\times$ whole-episode bootstrap \\
+\midrule
+Matched 24-ep Drift Gap: Solo ($51\text{k}\to 102\text{k}$)       & $+0.498$ & Ref.\ $0.909$ vs.\ $0.411$ & $8/8$ blocks; $t$-$p_{\mathrm{Holm}}=0.0032$, W-$p_{\mathrm{Holm}}=0.0234$ \\
+Matched 24-ep Drift Gap: Persistent ($51\text{k}\to 102\text{k}$) & $+0.353$ & Ref.\ $0.938$ vs.\ $0.586$ & $8/8$ blocks; $t$-$p_{\mathrm{Holm}}=0.0172$, W-$p_{\mathrm{Holm}}=0.0234$ \\
+Matched 24-ep Drift Gap: Reshuffled ($51\text{k}\to 102\text{k}$) & $+0.492$ & Ref.\ $0.904$ vs.\ $0.412$ & $8/8$ blocks; $t$-$p_{\mathrm{Holm}}=0.0032$, W-$p_{\mathrm{Holm}}=0.0234$ \\
+\midrule
+Paired-ep boot Drift: Solo ($51\text{k}\to 102\text{k}$)       & $+0.501$ & $[+0.306, +0.686]$ & All 1,000/1,000 draws $>0$; indep.\ $[+0.302,+0.690]$ \\
+Paired-ep boot Drift: Persistent ($51\text{k}\to 102\text{k}$) & $+0.354$ & $[+0.148, +0.588]$ & All 1,000/1,000 draws $>0$; indep.\ $[+0.154,+0.581]$ \\
+Paired-ep boot Drift: Reshuffled ($51\text{k}\to 102\text{k}$) & $+0.491$ & $[+0.290, +0.694]$ & All 1,000/1,000 draws $>0$; indep.\ $[+0.291,+0.706]$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\end{document}
